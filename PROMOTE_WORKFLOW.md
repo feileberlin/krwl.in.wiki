@@ -2,9 +2,23 @@
 
 Complete guide to promoting preview changes to production safely.
 
+## 🆕 What's New in the Updated Workflow?
+
+The workflow has been completely reworked with the following improvements:
+
+✨ **Automatic Branch Creation**: If the `preview` branch doesn't exist, the workflow can create it automatically from `main`
+✨ **Pre-flight Validation**: Validates that both branches exist and checks if there are changes to promote
+✨ **Better Error Messages**: Clear, actionable error messages when something goes wrong
+✨ **Workflow Summaries**: Beautiful summaries in GitHub Actions UI showing what happened
+✨ **Structured Outputs**: PR number, URL, and action taken are available as job outputs
+✨ **Updated GitHub Script**: Now uses `actions/github-script@v7` for better performance
+✨ **Smart Skip Logic**: Won't create PRs when branches are identical
+
 ## What is the Promote Preview Workflow?
 
 The **Promote Preview** workflow is an automated tool that creates a Pull Request from the `preview` branch to `main` (production). This ensures all changes are reviewed before going live.
+
+**New Feature**: If the `preview` branch doesn't exist, the workflow can create it for you automatically!
 
 ## Why Use This Workflow?
 
@@ -33,7 +47,7 @@ Use the Promote Preview workflow when:
 
 ## How It Works
 
-### Step-by-Step Process
+### Step-by-Step Process (Updated)
 
 ```
 ┌─────────────────────────────────────┐
@@ -43,7 +57,41 @@ Use the Promote Preview workflow when:
                │
                ▼
 ┌─────────────────────────────────────┐
-│  2. Workflow checks for existing PR │
+│  2. Validate branches exist         │
+│     - Check main exists             │
+│     - Check preview exists          │
+└──────────────┬──────────────────────┘
+               │
+       ┌───────┴────────┐
+       │                │
+       ▼                ▼
+   Preview          Preview
+   exists           missing
+       │                │
+       │                ▼
+       │      ┌─────────────────────┐
+       │      │ Create preview from │
+       │      │ main (if allowed)   │
+       │      └─────────┬───────────┘
+       │                │
+       └────────┬───────┘
+                │
+                ▼
+┌─────────────────────────────────────┐
+│  3. Compare branches                │
+│     - Check if changes exist        │
+│     - Count commits ahead/behind    │
+└──────────────┬──────────────────────┘
+               │
+       ┌───────┴────────┐
+       │                │
+       ▼                ▼
+   Changes          No changes
+   found            (stop here)
+       │
+       ▼
+┌─────────────────────────────────────┐
+│  4. Check for existing PR           │
 │     preview → main                  │
 └──────────────┬──────────────────────┘
                │
@@ -59,16 +107,16 @@ Use the Promote Preview workflow when:
                 │
                 ▼
 ┌─────────────────────────────────────┐
-│  3. PR created/updated with:        │
-│     - Title: "Promote preview to    │
-│       production"                   │
-│     - Body: Testing checklist       │
-│     - Link to preview site          │
+│  5. PR created/updated with:        │
+│     - Title & full description      │
+│     - Commits summary               │
+│     - Testing checklist             │
+│     - Deployment info               │
 └──────────────┬──────────────────────┘
                │
                ▼
 ┌─────────────────────────────────────┐
-│  4. Optional: Auto-merge attempt    │
+│  6. Optional: Auto-merge attempt    │
 │     (if auto_merge = true)          │
 └──────────────┬──────────────────────┘
                │
@@ -83,15 +131,25 @@ Use the Promote Preview workflow when:
                     needed
 ```
 
-### What the Workflow Does
+### What the Workflow Does (Updated)
 
-1. **Checks existing PRs**: Looks for open PR from `preview` to `main`
-2. **Creates or updates PR**: 
+1. **Validates branch existence**: 
+   - Checks that `main` branch exists
+   - Checks if `preview` branch exists
+   - Can create `preview` from `main` if missing (optional)
+2. **Compares branches**: 
+   - Determines if there are changes to promote
+   - Counts commits ahead/behind
+   - Skips PR creation if branches are identical
+3. **Checks existing PRs**: Looks for open PR from `preview` to `main`
+4. **Creates or updates PR**: 
    - Creates new PR if none exists
    - Updates existing PR with latest info
-3. **Adds PR description**: Includes testing checklist and deployment info
-4. **Optional auto-merge**: If enabled, tries to merge automatically
-5. **Graceful handling**: Fails gracefully if branch protection prevents auto-merge
+   - Includes commit counts and deployment details
+5. **Adds PR description**: Includes testing checklist and deployment info
+6. **Optional auto-merge**: If enabled, tries to merge automatically
+7. **Graceful handling**: Fails gracefully if branch protection prevents auto-merge
+8. **Workflow summaries**: Provides clear summary in GitHub Actions UI
 
 ## How to Run the Workflow
 
@@ -108,9 +166,13 @@ Use the Promote Preview workflow when:
 3. **Run workflow**
    - Click "Run workflow" button (top right)
    - Select branch: `main` (default)
-   - Choose auto-merge option:
-     - `false` (default): Creates PR for manual review
-     - `true`: Attempts to merge automatically
+   - Choose workflow options:
+     - **Auto-merge**: 
+       - `false` (default): Creates PR for manual review
+       - `true`: Attempts to merge automatically
+     - **Create preview if missing**:
+       - `true` (default): Creates preview branch if it doesn't exist
+       - `false`: Fails if preview branch is missing
    - Click green "Run workflow" button
 
 4. **Wait for completion**
@@ -121,11 +183,14 @@ Use the Promote Preview workflow when:
 ### Method 2: GitHub CLI
 
 ```bash
-# Create PR (manual merge)
+# Create PR (manual merge, auto-create preview if missing)
 gh workflow run promote-preview.yml
 
 # Create PR and attempt auto-merge
 gh workflow run promote-preview.yml -f auto_merge=true
+
+# Fail if preview branch doesn't exist
+gh workflow run promote-preview.yml -f create_preview_if_missing=false
 ```
 
 ### Method 3: GitHub API
@@ -135,7 +200,7 @@ curl -X POST \
   -H "Authorization: token YOUR_GITHUB_TOKEN" \
   -H "Accept: application/vnd.github.v3+json" \
   https://api.github.com/repos/OWNER/REPO/actions/workflows/promote-preview.yml/dispatches \
-  -d '{"ref":"main","inputs":{"auto_merge":"false"}}'
+  -d '{"ref":"main","inputs":{"auto_merge":"false","create_preview_if_missing":"true"}}'
 ```
 
 ## Workflow Inputs
@@ -161,6 +226,28 @@ curl -X POST \
 - Branch protection enabled (required reviews)
 - Want to double-check changes
 - Following standard release process
+
+### `create_preview_if_missing` (optional) 🆕
+
+**Type**: String (`'true'` or `'false'`)  
+**Default**: `'true'`  
+**Description**: Whether to automatically create the `preview` branch from `main` if it doesn't exist
+
+#### When to use `create_preview_if_missing: true` (default)
+
+✓ Use when:
+- First time setting up the workflow
+- Preview branch was accidentally deleted
+- You want an easy setup experience
+- Starting a new project
+
+#### When to use `create_preview_if_missing: false`
+
+✓ Use when:
+- Preview branch should already exist
+- You want explicit control over branch creation
+- Running in production environment
+- Following strict change control processes
 
 ## Understanding the PR
 
@@ -252,41 +339,124 @@ This PR promotes changes from the `preview` branch to `main` (production).
 1. Go to Actions tab
 2. Click "Promote Preview to Production"
 3. Click on the latest run
-4. Check logs for:
+4. Check the **Summary** tab for:
+   - 🆕 Beautiful formatted summary showing what happened
+   - PR link (if created)
+   - Action taken (created/updated/auto-merged/skipped)
+   - Any warnings or errors
+5. Check logs for detailed output:
+   - Branch validation steps
    - PR creation/update confirmation
    - PR number and URL
    - Auto-merge status
    - Any errors
 
+### 🆕 New Workflow Summary Feature
+
+The workflow now provides a beautiful summary in the GitHub Actions UI:
+
+**When preview branch is created:**
+```
+✓ Preview Branch Created
+━━━━━━━━━━━━━━━━━━━━━━━
+The `preview` branch was created from `main`.
+
+📝 Note: Both branches are currently identical.
+💡 Next steps: Make changes to the preview branch, test them, then run this workflow again.
+```
+
+**When no changes to promote:**
+```
+⚠️ No Changes to Promote
+━━━━━━━━━━━━━━━━━━━━━━━
+The `preview` and `main` branches are identical.
+
+💡 Next steps: Make changes to the preview branch, test them, then run this workflow again.
+```
+
+**When PR is created:**
+```
+✓ PR Created
+━━━━━━━━━━━━━━━━━━━━━━━
+PR #42 is ready for review.
+
+Commits to merge: 5
+→ Review and Merge PR
+```
+
+**When auto-merge succeeds:**
+```
+✓ Auto-merge Successful
+━━━━━━━━━━━━━━━━━━━━━━━
+PR #42 was automatically merged to production.
+
+→ View PR
+```
+
+**When auto-merge is blocked:**
+```
+⚠️ Auto-merge Blocked
+━━━━━━━━━━━━━━━━━━━━━━━
+PR #42 was created but could not be automatically merged.
+
+Reason: Branch protection rule requires review
+This is normal if branch protection is enabled. Please review and merge manually.
+
+→ Review and Merge PR
+```
+
 ### Sample Success Log
 
 ```
-Created new PR #42
-✓ PR #42 auto-merged successfully
-PR URL: https://github.com/owner/repo/pull/42
+🔍 Validating repository setup...
+✓ Base branch 'main' exists
+✓ Head branch 'preview' exists
+📊 Comparison: 5 ahead, 0 behind
+✓ Validation complete - ready to create PR
+🔍 Checking for existing PRs...
+📝 Creating new PR...
+✓ Created new PR #42: https://github.com/owner/repo/pull/42
 ```
 
 ### Sample Blocked Log
 
 ```
-Updated existing PR #42
-⚠ Could not auto-merge PR #42: Review required
+📝 Updating existing PR #42
+✓ Updated existing PR #42: https://github.com/owner/repo/pull/42
+🤖 Attempting auto-merge...
+⚠️  Could not auto-merge PR #42: Review required
 This is expected if branch protection rules are enabled.
 Please merge the PR manually.
-PR URL: https://github.com/owner/repo/pull/42
 ```
 
 ## Troubleshooting
 
-### "No commits between preview and main"
+### "Preview branch does not exist" 🆕
+
+**Problem**: The `preview` branch hasn't been created yet
+
+**Solution**:
+- **Automatic (Recommended)**: Set `create_preview_if_missing: true` (default) and run workflow
+- **Manual**: Create preview branch first:
+  ```bash
+  git checkout main
+  git pull
+  git checkout -b preview
+  git push -u origin preview
+  ```
+- The workflow will create the branch automatically by default
+
+### "No commits between preview and main" 🆕
 
 **Problem**: Branches are in sync, nothing to promote
 
 **Solution**:
+- This is normal when first setting up or when branches are synchronized
 - Make changes on `preview` branch first
 - Push changes to `preview`
 - Test at `/preview/` path
-- Then run promote workflow
+- Then run promote workflow again
+- The workflow now automatically skips PR creation in this case
 
 ### "Pull request already exists"
 
@@ -294,8 +464,9 @@ PR URL: https://github.com/owner/repo/pull/42
 
 **Solution**:
 - This is normal! Workflow updates existing PR
-- Check the PR link in workflow logs
+- Check the PR link in workflow logs or summary
 - Review and merge existing PR
+- The workflow now shows this clearly in the summary
 
 ### "Conflict detected"
 
